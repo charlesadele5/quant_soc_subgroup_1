@@ -79,7 +79,8 @@ toilettes_geom_bnbd <- toilettes_geom |>
     TRUE ~ "day")
   )
 
-# Then the map (by day)
+##### 5.1 By day #####
+
 # Filter the IRIS on Paris only 
 
 iris_adele <- iris |> 
@@ -108,7 +109,7 @@ parks <- st_read(paste0(data_path, "/espaces_verts.geojson")) |>
 st_bbox(iris_adele)
 
 # Plot the toilets locations
-ggplot() +
+day_map <- ggplot() +
   # display IRIS as a layer
   geom_sf(data = iris_adele,
           fill = "light yellow",
@@ -126,7 +127,7 @@ ggplot() +
   # Adding the parks
   # Choice of colors based on this: https://htmlcolorcodes.com/colors/shades-of-green/
   geom_sf(data = parks,
-          fill = "#AFE1AF"
+          fill = "#C1E1C1"
   ) +
   
   # Rivers here
@@ -135,7 +136,7 @@ ggplot() +
   
   # add toilets as another layer
   geom_sf(data = toilettes_geom_bnbd, 
-          color = "dark green",    
+          color = "#355E3B",    
           size = 0.5,       
           alpha = 0.5       # set transparency
   ) + 
@@ -148,10 +149,57 @@ ggplot() +
 
 # I can't add more info on the map as my computer is already slowing down at this point
 
-# Then, the map by night
+
+##### 5.2 By night #####
+
 # First filter only toilets available at nightime
+
+toilettes_geom_bnbd_night <- toilettes_geom_bnbd |> 
+  filter(horaire == "night")
 
 # Then, adapt colors to represent nighttime
 
+night_map <- ggplot() +
+  geom_sf(data = iris_adele,
+          fill = "#24445C",
+          size = 0.01,
+          color = "#56739A"
+  ) +
+
+  geom_sf(data = ardt,
+          size = 0.02,
+          color = "#E5E4E2"
+  ) +
+  
+  geom_sf(data = parks,
+          fill = "#355E3B"
+  ) +
+  
+  geom_sf(data = water, color = "#26619C", linewidth = 0.6) +
+  
+  geom_sf(data = toilettes_geom_bnbd_night, 
+          color = "#FDDA0D",    
+          size = 0.5,       
+          alpha = 0.5       # set transparency
+  ) + 
+  coord_sf(
+    xlim = st_bbox(iris_adele)[c("xmin", "xmax")],
+    ylim = st_bbox(iris_adele)[c("ymin", "ymax")]
+  ) +
+  theme_void() +
+  labs(title = "Toilets available during the night in Paris")
+
+##### 5.3 Combination of the maps #####
+
+combined <- ggpubr::ggarrange(day_map, night_map, nrow=2, ncol=2,
+                              labels = c("Day map", "Night map"))
+
+print(combined)
+
+# Export the combined map
+ggsave("by_day_by_night.png", plot = combined, 
+       width = 9, height = 9, 
+       dpi = 300 # resolution
+)
 
 

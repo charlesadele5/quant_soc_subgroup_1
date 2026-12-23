@@ -1,5 +1,6 @@
 #####################################################################
 ################ Analysis of public toilets in Paris ################
+######################## Group 1, Subgroup 1 ########################
 #####################################################################
 
 #### 0. Data download ####
@@ -9,6 +10,7 @@
 # Water (Seine etc) (download geojson version for smooth code), for prettier maps:https://data.iledefrance.fr/explore/dataset/reseau-hydrographique-principal-simplifie-dile-de-france1/export/
 # Arrondissements: https://www.data.gouv.fr/datasets/arrondissements-1?resource_id=4765fe48-35fd-4536-b029-4727380ce23c
 # Parks: https://opendata.paris.fr/explore/assets/espaces_verts/export/
+# Demographic data: https://www.insee.fr/fr/statistiques/8647014#consulter
 
 #### 1. Environment ####
 
@@ -22,6 +24,8 @@
 # Adele's path:
 # data_path <- "C:/Users/minia/Desktop/masters/m2_sqd/MQS/data/final_project"
 
+# Alice's path:
+# data_path <- "C:/Users/alice/Documents/13_M2_SQD/Methods_QS/HY_finalproject"
 
 
 #### 2. Packages ####
@@ -48,7 +52,6 @@ iris <- st_read(paste0(data_path, "/iris.geojson")) |>
   clean_names()
 toilettes <- read_delim(file = paste0(data_path, "/sanisettesparis.csv"), delim = ";")|>
   clean_names()
-
 
 
 #### 4. Toilet location ####
@@ -136,7 +139,7 @@ day_map <- ggplot() +
   
   # add toilets as another layer
   geom_sf(data = toilettes_geom_bnbd, 
-          color = "#355E3B",    
+          color = "#355E3B",    # the color looks a lot like the parks, maybe more contrast needed?
           size = 0.5,       
           alpha = 0.5       # set transparency
   ) + 
@@ -203,3 +206,245 @@ ggsave("by_day_by_night.png", plot = combined,
 )
 
 
+#### 6. Alice: Chloropleth map of toilets by arrondissement ####
+
+# To get a better sense of the toilets repartition,
+# I did two Chloropleth maps of toilets by arrondissement.
+# The first one is in absolute numbers by arrondissement.
+# The second one is a toilet ratio by 10,000 inhabitants,
+# highlighting the population's density
+
+##### 6.1. Create a variable to count the number of toilets by arrondissement #####
+
+toilet_counts <- toilettes_geom %>%
+  st_drop_geometry() %>%
+  group_by(arrondissement) %>%
+  summarise(n_toilets = sum(!is.na(arrondissement)))
+# Set the arrondissement as integer
+toilet_counts$arrondissement <- as.integer(toilet_counts$arrondissement) # setting as integer type
+
+# Modifying the arrondissement geometry dataframe
+# so as to have a common arrondissement variable
+ardt_edit <- ardt %>%
+  select(n_sq_ar, l_ar, geometry, c_arinsee) %>%
+  mutate(arrondissement = paste0("750", 
+    substr(as.character(ardt$n_sq_ar), 8, 10), sep="")) %>%
+    # creating an arrondissement variable compatible with the toilet_counts dataframe
+  select(-n_sq_ar)
+# Set the arrondissement as integer here too
+ardt_edit$arrondissement <- as.integer(ardt_edit$arrondissement) 
+
+# Join the toilet counts to the arrondissement boundaries
+toilet_counts_arr <- ardt_edit %>%
+  left_join(toilet_counts,
+            by = "arrondissement")
+
+##### 6.2. Chloropleth Map of Toilet counts by arrondissement in Paris #####
+
+# To have an idea of the toilet counts distribution
+# hist(toilet_counts_arr$n_toilets)
+
+# Create the map using custom breaks
+toilet_count_map <- ggplot() +
+  geom_sf(data = toilet_counts_arr,
+          aes(fill = n_toilets), 
+          size = 0.2,
+          color = "white") +  
+  scale_fill_distiller(type="seq", 
+                       palette = "Greys",
+                       breaks = c(10, 20, 30, 40, 50, 60, 70), # specify custom breaks
+                       direction = 1,
+                       ) +
+  geom_sf_label(data = ardt_edit,
+                aes(label = l_ar),          # add a layer of labels using the nhood variable
+                 size = 3,                # size of the label text
+                 color = "black",           # color of the text
+                 fill = "white",            # background fill color
+                 label.padding = unit(0.1, "lines"),  # padding around the text
+                 linewidth = 0,            # thickness of the border around the label
+                 alpha = 0.5) +               # set transparency of the background
+  theme_void() +
+  labs(fill = "Toilet Count",
+       title = "Toilet counts by arrondissement in Paris")
+
+##### 6.3. Creating a measure to have a ratio numbers of Toilets by 10,000 inhabitants in Paris #####
+
+# Downloading demographic data
+demo_data <- read_delim(file = paste0(data_path, "/base-ic-evol-struct-pop-2022.csv"), delim = ";") %>%
+  clean_names() 
+
+demo_data_paris <- demo_data %>%
+  filter(startsWith(com, "75")) %>%
+  select(iris, com, p22_pop)         # Keeping only the data on population numbers
+# Same number of rows than iris_adele (992), so it is coherent
+
+# Create a dataframe for population by arr
+pop_count_arr <- demo_data_paris %>%
+  group_by(com) %>%
+  summarise(pop_arr = sum(p22_pop))
+
+# Join attributes (population count) to geometry at the arrondissement level
+arr_joined <- merge(
+  x = ardt_edit,  
+  y = pop_count_arr,
+  by.x = "c_arinsee",
+  by.y = "com",
+  all.x = TRUE
+)
+# Validate geometries
+arr_joined <- st_make_valid(arr_joined)
+# Making sure arrondissement variable is integer 
+arr_joined$arrondissement <- as.integer(arr_joined$arrondissement)
+
+# Create a measure of toilet counts relative to population density
+toilet_ratio_arr <- arr_joined %>%
+  left_join(toilet_counts,
+            by = "arrondissement") %>%
+  mutate(toilet_pop_ratio = n_toilets/pop_arr*10000)
+
+##### 6.4. Chloropleth Map of Toilet ratio for 10,000 inhabitants by arrondissement #####
+
+# To have an idea of toilet ratio distribution:
+# hist(toilet_ratio_arr$toilet_pop_ratio)
+
+# Visualize as a Chloropleth map this toilet ratio for 10,000 inhabitants
+toilet_ratio_map <- ggplot() +
+  geom_sf(data = toilet_ratio_arr,
+          aes(fill = toilet_pop_ratio), 
+          size = 0.2,
+          color = "white") +  
+  scale_fill_distiller(type="seq", 
+                       palette = "Greys",
+                       direction = 1,
+                       ) +
+  geom_sf_label(data = ardt_edit,
+                aes(label = l_ar),          # add a layer of labels using the nhood variable
+                 size = 3,                  # size of the label text
+                 color = "black",           # color of the text
+                 fill = "white",            # background fill color
+                 label.padding = unit(0.1, "lines"),  # padding around the text
+                 linewidth = 0,             # thickness of the border around the label
+                 alpha = 0.5) +             # set transparency of the background
+  theme_void() +
+  labs(fill = "Toilets Ratio",
+       title = "Toilets ratio for 10,000 inhabitants by arrondissement in Paris")
+
+##### 6.5. Export the two maps #####
+
+ggsave("toilet_counts_by_arr.png",
+      plot = toilet_count_map, 
+      width = 9, height = 9, 
+      dpi = 300 # resolution
+)
+
+ggsave("toilet_ratio_by_arr.png",
+      plot = toilet_ratio_map, 
+      width = 9, height = 9, 
+      dpi = 300 # resolution
+)
+
+
+#### 7. Toilets compared to each Mayor's Political Affiliation ####
+
+##### 7.1. Create Mayor's political affiliation dataframe #####
+
+# As there were no open database listing each final Mayor's political party,
+# But only data on the voting results by census tract 
+# without mention of political party of candidates,
+# I decided to create a small dataframe from the results, easy to check by others.
+
+# Creating a vector with each Arrondissement Mayor's Name
+Mayors_name <- c("Ariel Weil", "Ariel Weil", "Ariel Weil", "Ariel Weil",
+                 # Paris Centre gathers the 4 first arrondissement
+                 "Florence Berthout", "Jean-Pierre Lecoq", "Rachida Dati",
+                 "Catherine Lécuyer", "Delphine Bürkli", "Alexandra Cordebard",
+                 "David Belliard", "Lucie Castets", "Jérôme Coumet",
+                 "Carine Petit", "Philippe Goujon", "Jérémy Redler",
+                 "Geoffroy Boulard", "Éric Lejoindre", "François Dagnaud",
+                 "Éric Pliez")
+
+# Creating a vector with each Arrondissement Mayor's Political Party
+Mayors_party <- c("Parti Socialiste", "Parti Socialiste", "Parti Socialiste", "Parti Socialiste",
+                  # Paris Centre gathers the 4 first arrondissement
+                  "Horizons", "Les Républicains", "Les Républicains",
+                  "Les Républicains", "Horizons", "Parti Socialiste",
+                  "Les Ecologistes", "Divers Gauche", "Divers Gauche",
+                  "Les Ecologistes", "Les Républicains", "Les Républicains",
+                  "Les Républicains", "Parti Socialiste", "Parti Socialiste",
+                  "Divers Gauche")
+
+# Creating a dataframe with Mayor's name and political party by arrondissement
+Mayors_arr <- data.frame(
+  arrondissement = sort(ardt_edit$arrondissement),
+  Mayors_name = as.factor(Mayors_name),
+  Mayors_Party = as.factor(Mayors_party))
+
+# Check if each Mayor correspond to the arrondissement
+# head(Mayors_arr, 20)
+
+##### 7.2. Create a PropSymbol and Choropleth Map #####
+
+# Create arrondissement centroids in order to create a PropSymbol Map
+ardt_cent <- st_centroid(ardt_edit)
+
+# Join the centered toilet counts to the mayors' political affiliation
+Mayors_toilet_cent <- ardt_cent %>%
+  left_join(toilet_counts, by = "arrondissement") %>%
+  left_join(Mayors_arr, by = "arrondissement") %>%
+  arrange(desc(n_toilets)) # sort to ensure small points would be plotted in front of big points
+
+Mayors_toilet_shapes <- ardt_edit %>%
+  left_join(toilet_counts, by = "arrondissement") %>%
+  left_join(Mayors_arr, by = "arrondissement")
+
+# Set the color manual for each political party
+cols <- c("Parti Socialiste" = "hotpink",
+          "Les Républicains" = "navy",
+          "Divers Gauche" = "lightpink",
+          "Horizons" = "royalblue",
+          "Les Ecologistes" = "lightgreen")
+
+# Create the choropleth map (fill color, Political Party) 
+# combined with the proportional symbol map (size, toilet counts) 
+Mayors_toilet_count_map <- ggplot() +
+  geom_sf(data = ardt_edit,                # first layer for Paris geometry
+          size = 0.2,                      # size of arrondissement boundaries
+          color = "white"                  # colour of the boundaries
+          ) +
+  geom_sf(data = Mayors_toilet_shapes,     # second layer for Mayor's Political Party
+          aes(fill = Mayors_party),        # choose Political Party as main variable
+          size = 0.2,                      # size of boundaries
+          color = "white"                  # colour of boundaries
+  ) +
+  scale_fill_manual(values = cols          # specify the color manual chosen before
+  ) +
+  geom_sf(data = Mayors_toilet_cent,       # third layer for centered circles showing the toilet counts
+          aes(size = n_toilets),           # choose toilet count as main variable
+          shape = 21,                      # shape of symbol: here circle
+          fill = "white",                  # colour of the symbol
+          alpha = 1,                       # no transparency
+          color = "lightgrey"              # boundary of the symbol
+  ) +                                      
+  scale_size(range = c(1, 20)              # specify the range of symbol sizes
+  ) +
+  geom_sf_label(data = Mayors_toilet_cent,
+                aes(label = n_toilets),    # add a layer to show the number of toilets
+                 size = 3,                 # size of the label text
+                 color = "black",          # color of the text
+                 fill = "white",           # background fill color
+                 label.padding = unit(0.1, "lines"),  # padding around the text
+                 linewidth = 0,            # thickness of the border around the label
+                 alpha = 0.5               # set transparency of the background
+  ) +
+  theme_void() +
+  guides(fill = guide_legend(title = "Mayor's Political affiliation"), 
+         size = guide_legend(title = "Toilet Count")) +     # combine legends
+  labs(title = "Choropleth/Proportional Symbol Map of Toilets in Paris")
+
+##### 7.3. Export the Map #####
+
+ggsave("Politic_toilet_counts_by_arr.png",
+      plot = Mayors_toilet_count_map, 
+      width = 9, height = 9, 
+      dpi = 300 # resolution
+)
